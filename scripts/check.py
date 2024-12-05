@@ -69,16 +69,13 @@ def check_validity(nodes):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python3 check.py [node number] [crash node...] ")
+        print("Usage: python3 check.py [node number]")
         print("\t node number: total node number \n")
-        print("\t crash node: 0-2 crash nodes\n") 
         sys.exit()
     n = 0
     try:
         n = int(sys.argv[1])
         crash_nodes = []
-        if len(sys.argv) >= 3:
-            crash_nodes = [int(x) for x in sys.argv[2:]]    
     except:
         print("The parameter must be an integer")
         sys.exit()

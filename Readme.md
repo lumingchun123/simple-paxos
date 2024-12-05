@@ -38,13 +38,13 @@
 
 ### 代码模板
 * 代码模板：
-    * `mylogger`: 实现简单的日志记录功能
-    * `myrpc`: 实现简单的rpc功能，节点间通过rpc进行相互通信
-    * `core`: **待实现**的共识协议
-    * `config`: 保存节点的配置文件
-    * `log`: 保存节点的日志信息
-    * `cmd`: 保存可执行文件
-    * `scripts`: 测试和运行脚本
+    * `mylogger/`: 实现简单的日志记录功能
+    * `myrpc/`: 实现简单的rpc功能，节点间通过rpc进行相互通信
+    * `core/`: **待实现**的共识协议
+    * `config/`: 保存节点的配置文件
+    * `log/`: 保存节点的日志信息
+    * `cmd/`: 保存可执行文件
+    * `scripts/`: 测试和运行脚本
 * 测试流程：
     1. `cd SimplePaxos/ && mkdir log`
     2. `cd cmd/ && make`
@@ -54,18 +54,25 @@
     6. `python3 check.py 5`
 * 如果node运行过程中需要停止则运行`./stop_nodes.sh`
 * 当编写你的代码的时候需要注意：
+    * 固定为`5`节点规模的测试
+    * `core/core.go`为共识核心部分
+        * 节点`i`固定只广播给节点`i, (i-1) mod 5, (i-2) mod 5`
+        * 系统每经过`[leader change timeout (sec)]`时间后将主节点从节点`i`更换为节点`(i+1) mod 5`
+        * 主要需要实现的部分为**正常情况和换主情况下消息的发送和处理**
+        * 自行添加任何其他需要的本地变量
+    * `myrpc/message.go`中可添加消息包含的字段
+    * 代码模板中其他的地方都可以在不影响测试的条件下进行修改
     * 需要保证`cmd/node.go`的输入参数形式与原始的一致
-    * 保证`core/instance.go`中`getInstance()`和`commitInstance()`函数不变，并在合适的时候进行调用
+    * 保证`core/instance.go`中`getInstance()`和`commitInstance()`函数不变，关系到测试结果的检查
         * `getInstance()`: 生成一个实例，同时会将相关信息记录到日志中
         * `commitInstance()` : 当协议确定性的完成共识后进行调用，同时会将相关信息记录到日志中
-    * 主要需要需要实现的部分在`core/core.go`
-    * 代码模板中其他的地方都可以在不影响测试的条件下进行修改。
 * 调试：
     * 分布式程序一般debug的模式是通过日志进行分析(测试中也是通过日志来检测协议的正确性)，可以在关键步骤进行日志打印，逐渐缩小范围定位出问题的代码。
     * 在本地环境下，可使用[Vscode Debug](https://code.visualstudio.com/docs/editor/debugging#_multitarget-debugging)调试多个进程
 ## 评价标准
 
 测试会在5节点规模下进行测试，通过运行共识协议一段时间之后对各个节点的日志进行分析，对以下指标进行检测:
+* 有效性（Validity）：节点提交的提议一定被某个节点提出过
 * 安全性（Safety）：节点之间提交的提议顺序是否一致
 
 ## 学习路线
