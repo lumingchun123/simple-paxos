@@ -83,15 +83,15 @@
 ## 补充说明——代码细节
 * `core/instance.go`：
     * 每个节点`i`会有一个实例日志`log/instanceLog{i}.log`，在其中记录运行过程中共识实例的生成和提交，该日志将用于最终的检测
-    * `getInstance()`：生成共识实例，并记录到日志中
-    * `commitInstance()`：提交共识实例，并在记录到日志中
+    * `getInstance()`：生成共识实例，并记录到实例日志中
+    * `commitInstance()`：提交共识实例，并在记录到实例日志中
     * 此部分均已实现，不需要修改
 * `core/core.go`：
     * 可以将`type Consensus`理解为一个类（Class），所有带有`(c *Consensus)`的函数则可视作该类的函数
     * `sendMessage(msg *myrpc.ConsensusMsg, id int)`：向指定的节点`id`发送消息`msg`
     * `broadcastMessage(msg *myrpc.ConsensusMsg)`：节点`i`向节点`i, (i-1) mod 5, (i-2) mod 5`广播消息`msg`
     * 每个节点`i`会有一个运行日志`log/node{i}.log`，可在带有`(c *Consensus)`的函数中调用`c.logger.DPrintf()`来打印日志
-    * `handleDecide()`：处理DECIDE消息，当收到一个共识实例的DECIDE消息时，说明该共识实例已经完成decide，然后调用`commitInstance()`函数将其提交写入日志中
+    * `handleDecide()`：处理DECIDE消息，当收到一个共识实例的DECIDE消息时，说明该共识实例已经完成decide，然后调用`commitInstance()`函数将其提交写入实例日志中
         * 变量`instances`用于记录已经提交的实例，变量`instanceBuffer`用于记录已经decide但是还不能提交的共识实例
         * 此处为了保证所有节点的提交顺序相同，对于共识实例`Seq`，只有当所有共识实例`Seq' < Seq`都提交了，共识实例`Seq`才能够提交，因此如果存在暂时无法提交的共识实例将被储存在`instanceBuffer`中
         * 此部分已实现，不需要修改
