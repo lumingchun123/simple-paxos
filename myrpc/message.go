@@ -24,10 +24,11 @@ const (
 // }
 
 type ConsensusMsg struct {
-	Type MessageType
-	From uint8 // identify the proposer of the instance
-	Seq  uint64
-	Data []byte
+	Type   MessageType
+	Sender uint8 // identify the sender of the message
+	From   uint8 // identify the proposer of the instance
+	Seq    uint64
+	Data   []byte
 
 	// add other message content you need
 
