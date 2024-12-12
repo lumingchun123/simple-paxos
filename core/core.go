@@ -32,6 +32,7 @@ type Consensus struct {
 	leaderChan    chan struct{}
 	timeoutChan   chan struct{}
 	newLeaderChan chan struct{}
+	readEndChan   chan struct{}
 	msgChan       chan *myrpc.ConsensusMsg
 	endChan       chan struct{}
 	nodeEndChan   chan struct{}
@@ -66,6 +67,7 @@ func InitConsensus(config *Configuration, timeout int, interval int, testTime in
 		leaderChan:    make(chan struct{}, 10),
 		timeoutChan:   make(chan struct{}, 10),
 		newLeaderChan: make(chan struct{}, 10),
+		readEndChan:   make(chan struct{}, 10),
 		msgChan:       make(chan *myrpc.ConsensusMsg, 1024),
 		endChan:       make(chan struct{}, 10),
 		nodeEndChan:   nodeEndChan,
@@ -146,6 +148,8 @@ func (c *Consensus) handleGather(msg *myrpc.ConsensusMsg) {
 	// Handle each GATHER message to learn previous estimated values.
 	// After learning each value, impose it.
 
+	// When finish gathering all the previous instances, give proposeLoop() a signal to impose its own instances
+	// c.readEndChan <- struct{}{}
 }
 
 func (c *Consensus) handleImpose(msg *myrpc.ConsensusMsg) {
@@ -162,7 +166,7 @@ func (c *Consensus) handleDecide(msg *myrpc.ConsensusMsg) {
 	if _, ok := c.decided[msg.Seq]; ok {
 		return
 	}
-	if c.id == c.leader && c.id == msg.From {
+	if c.id == c.leader {
 		c.proposeChan <- struct{}{}
 	}
 	instance := &Instance{
@@ -188,6 +192,7 @@ func (c *Consensus) proposeLoop() {
 	// ----- start your code here -----
 
 	// ----- end your code here -----
+	<-c.readEndChan
 
 	cnt := 0
 	for {
@@ -239,6 +244,7 @@ func (c *Consensus) Run() {
 
 	if c.id == c.leader {
 		c.leaderChan <- struct{}{}
+		c.readEndChan <- struct{}{}
 		c.proposeChan <- struct{}{}
 	}
 	go c.timer(c.timeout) // time interval (sec) to change leader
