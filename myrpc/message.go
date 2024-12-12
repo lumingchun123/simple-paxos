@@ -25,7 +25,7 @@ const (
 
 type ConsensusMsg struct {
 	Type MessageType
-	From uint8
+	From uint8 // identify the proposer of the instance
 	Seq  uint64
 	Data []byte
 

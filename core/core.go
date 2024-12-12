@@ -39,6 +39,7 @@ type Consensus struct {
 	timeout        int
 	interval       uint64
 	testTime       int
+	decided        map[uint64]*Instance
 	instances      map[uint64]*Instance
 	instanceBuffer map[uint64]*Instance
 
@@ -72,6 +73,7 @@ func InitConsensus(config *Configuration, timeout int, interval int, testTime in
 		timeout:        timeout,
 		interval:       uint64(interval),
 		testTime:       testTime,
+		decided:        make(map[uint64]*Instance),
 		instances:      make(map[uint64]*Instance),
 		instanceBuffer: make(map[uint64]*Instance),
 
@@ -157,13 +159,17 @@ func (c *Consensus) handleAck(msg *myrpc.ConsensusMsg) {
 }
 
 func (c *Consensus) handleDecide(msg *myrpc.ConsensusMsg) {
-	if c.id == c.leader {
+	if _, ok := c.decided[msg.Seq]; ok {
+		return
+	}
+	if c.id == c.leader && c.id == msg.From {
 		c.proposeChan <- struct{}{}
 	}
 	instance := &Instance{
 		Seq:  msg.Seq,
 		Data: msg.Data,
 	}
+	c.decided[msg.Seq] = instance
 	if msg.Seq == 0 || (msg.Seq >= 1 && c.instances[msg.Seq-1] != nil) {
 		c.instances[msg.Seq] = instance
 		c.instanceLog.commitInstance(instance)
