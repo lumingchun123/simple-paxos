@@ -17,7 +17,7 @@
     * `go env -w GO111MODULE=on`
 * GO更换国内代理
     * `go env -w GOPROXY="https://goproxy.io"`
-* [GO VSCode插件](https://code.visualstudio.com/docs/languages/go)
+* [GO VSCode插件](https://code.visualstudio.com/docs/languages/go)  
 ![](https://notes.sjtu.edu.cn/uploads/upload_5c114a4e051e5436d469b6712bce1909.png)
 #### Go 学习
 * [GO之旅](https://tour.go-zh.org/welcome/1) 

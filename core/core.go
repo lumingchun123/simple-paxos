@@ -63,7 +63,7 @@ func InitConsensus(config *Configuration, timeout int, interval int, testTime in
 		peers:          make([]*myrpc.ClientEnd, 0),
 		broadcastPeers: make(map[int]struct{}),
 
-		proposeChan:   make(chan struct{}, 128),
+		proposeChan:   make(chan struct{}, 1024),
 		leaderChan:    make(chan struct{}, 10),
 		timeoutChan:   make(chan struct{}, 10),
 		newLeaderChan: make(chan struct{}, 10),

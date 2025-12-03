@@ -31,7 +31,9 @@ type ConsensusMsg struct {
 	Data   []byte
 
 	// add other message content you need
-
+	// for example, to GATHER all previous instances, we need:
+	// Seqs  []uint64
+	// Datas [][]byte
 }
 
 type ConsensusMsgReply struct {
