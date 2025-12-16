@@ -1,6 +1,5 @@
 package myrpc
 
-// MessageType example
 type MessageType uint8
 
 const (
@@ -11,30 +10,16 @@ const (
 	DECIDE
 )
 
-// func (mt MessageType) String() string {
-// 	switch mt {
-// 	case PREPREPARE:
-// 		return "PREPREPARE"
-// 	case PREPARE:
-// 		return "PREPARE"
-// 	case COMMIT:
-// 		return "COMMIT"
-// 	}
-// 	return "UNKNOW MESSAGETYPE"
-// }
-
 type ConsensusMsg struct {
 	Type   MessageType
-	Sender uint8 // identify the sender of the message
-	From   uint8 // identify the proposer of the instance
+	Sender uint8 // real sender of this RPC
+	From   uint8 // leader id (proposer) for this instance round
 	Seq    uint64
 	Data   []byte
 
-	// add other message content you need
-	// for example, to GATHER all previous instances, we need:
-	// Seqs  []uint64
-	// Datas [][]byte
+	// for GATHER: batch reply of known decided instances
+	Seqs  []uint64
+	Datas [][]byte
 }
 
-type ConsensusMsgReply struct {
-}
+type ConsensusMsgReply struct{}
