@@ -120,7 +120,7 @@ func (c *Consensus) serve() {
 }
 
 func (c *Consensus) OnReceiveMessage(args *myrpc.ConsensusMsg, reply *myrpc.ConsensusMsgReply) error {
-	c.logger.DPrintf("receive message type=%v from=%v sender=%v seq=%v", args.Type, args.From, args.Sender, args.Seq)
+	c.logger.DPrintf("Invoke RpcExample: receive message from %v at %v", args.From, time.Now().Nanosecond())
 	c.msgChan <- args
 	return nil
 }
@@ -150,11 +150,6 @@ func (c *Consensus) handleMsg(msg *myrpc.ConsensusMsg) {
 	case myrpc.ACK:
 		c.handleAck(msg)
 	case myrpc.DECIDE:
-		// 可靠扩散：第一次见到该 seq 的 DECIDE，就用本节点的广播集合再转发一次
-		// 不修改 handleDecide() 的提交/缓存逻辑
-		if _, ok := c.decided[msg.Seq]; !ok {
-			c.broadcastMessage(msg)
-		}
 		c.handleDecide(msg)
 
 	}
@@ -193,8 +188,9 @@ func (c *Consensus) handleGather(msg *myrpc.ConsensusMsg) {
 		c.mu.Unlock()
 		return
 	}
+	//更新senders集合
 	c.gatherSet[msg.Sender] = struct{}{}
-
+	// 根据来自sender的信息更新收集到的seq们
 	for i := 0; i < len(msg.Seqs) && i < len(msg.Datas); i++ {
 		seq := msg.Seqs[i]
 		if _, exists := c.gatheredValues[seq]; !exists {
@@ -208,7 +204,7 @@ func (c *Consensus) handleGather(msg *myrpc.ConsensusMsg) {
 	quorum := len(c.broadcastPeers)
 	got := len(c.gatherSet)
 	maxSeq := c.recoverMaxSeq
-
+	//拷贝一份gathered的values
 	values := make(map[uint64][]byte, len(c.gatheredValues))
 	for k, v := range c.gatheredValues {
 		values[k] = v
@@ -218,7 +214,7 @@ func (c *Consensus) handleGather(msg *myrpc.ConsensusMsg) {
 	if got < quorum {
 		return
 	}
-
+	//这里相当于大家都没有decide任何一个seq，直接返回
 	if maxSeq < 0 {
 		c.finishRecoveryIfComplete()
 		return
@@ -231,18 +227,19 @@ func (c *Consensus) handleGather(msg *myrpc.ConsensusMsg) {
 		if alreadyDecided {
 			continue
 		}
+		//如果gather到的values中间有空洞（不是连续的），那就返回
 		v, ok := values[s]
 		if !ok {
 			break
 		}
+		//存在这样的值，gather收集到，但leader没有decide的，leader就impose它（因为一定不能再propose一个新值，收到就代表已经有节点decide这个值了）
 		c.imposeAsLeader(s, v)
 	}
 
-	c.finishRecoveryIfComplete()
+	c.finishRecoveryIfComplete() //传一个读完毕的信号
 }
 
 func (c *Consensus) handleImpose(msg *myrpc.ConsensusMsg) {
-	// idempotent: if already decided, ack decided value
 	c.mu.Lock()
 	if inst, ok := c.decided[msg.Seq]; ok {
 		c.mu.Unlock()
@@ -289,8 +286,6 @@ func (c *Consensus) handleAck(msg *myrpc.ConsensusMsg) {
 	}
 }
 
-// Readme 明确说明：handleDecide 已实现，不需要修改。
-// 这里保持该逻辑不变（包括 commit 顺序/instanceBuffer 机制）。
 func (c *Consensus) handleDecide(msg *myrpc.ConsensusMsg) {
 	if _, ok := c.decided[msg.Seq]; ok {
 		return
@@ -315,7 +310,7 @@ func (c *Consensus) handleDecide(msg *myrpc.ConsensusMsg) {
 		c.instanceBuffer[msg.Seq] = instance
 	}
 
-	c.finishRecoveryIfComplete()
+	//c.finishRecoveryIfComplete()
 }
 
 func (c *Consensus) imposeAsLeader(seq uint64, data []byte) {
@@ -332,7 +327,7 @@ func (c *Consensus) imposeAsLeader(seq uint64, data []byte) {
 	c.broadcastMessage(im)
 }
 
-func (c *Consensus) finishRecoveryIfComplete() {
+func (c *Consensus) finishRecoveryIfComplete() { //一个工具函数，用于在不同情况下发送读取完毕的信号
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.id != c.leader || !c.reading {
@@ -382,8 +377,8 @@ func (c *Consensus) nextSeqLocked() uint64 {
 	return max + 1
 }
 
-func (c *Consensus) proposeLoop() {
-	// new leader must recover history first
+func (c *Consensus) proposeLoop() { //这个循环用来提出“新的”seq&value，旧的seq的value要么已经decided，要么impose时沿用其他节点已经decided的那个值
+	//先恢复历史
 	select {
 	case <-c.readEndChan:
 	default:
@@ -403,8 +398,12 @@ func (c *Consensus) proposeLoop() {
 	cnt := 0
 	for {
 		select {
-		case <-c.proposeChan:
-			if cnt < int(c.interval) {
+		case <-c.proposeChan: //这个proposechan保证了一定是上一个seq决定后才能提下一个新的seq
+			if cnt >= int(c.interval) { //按seq interval换主
+				c.newLeaderChan <- struct{}{}
+				return
+			}
+			if cnt < int(c.interval) { //
 				c.mu.Lock()
 				seq := c.seq
 				c.mu.Unlock()
@@ -420,7 +419,7 @@ func (c *Consensus) proposeLoop() {
 
 				c.mu.Lock()
 				c.proposeData[instance.Seq] = instance.Data
-				c.ackSet[instance.Seq] = make(map[uint8]struct{})
+				c.ackSet[instance.Seq] = make(map[uint8]struct{}) //注意这里的ackset是一个两层的，第一层是seq，内容对应的是每个seq收到的ack集合
 				c.seq++
 				c.mu.Unlock()
 
