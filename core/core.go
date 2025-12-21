@@ -227,10 +227,10 @@ func (c *Consensus) handleGather(msg *myrpc.ConsensusMsg) {
 		if alreadyDecided {
 			continue
 		}
-		//如果gather到的values中间有空洞（不是连续的），那就返回
+		//如果gather到的values中间有空洞（不是连续的），那就跳过这个
 		v, ok := values[s]
 		if !ok {
-			break
+			continue
 		}
 		//存在这样的值，gather收集到，但leader没有decide的，leader就impose它（因为一定不能再propose一个新值，收到就代表已经有节点decide这个值了）
 		c.imposeAsLeader(s, v)
@@ -300,6 +300,8 @@ func (c *Consensus) handleDecide(msg *myrpc.ConsensusMsg) {
 	c.decided[msg.Seq] = instance
 	if msg.Seq == 0 || (msg.Seq >= 1 && c.instances[msg.Seq-1] != nil) {
 		c.instances[msg.Seq] = instance
+		c.instanceLog.logger.DPrintf("my current seq is %v", c.seq)
+		c.instanceLog.logger.DPrintf("my max seq is %v", c.recoverMaxSeq)
 		c.instanceLog.commitInstance(instance)
 		for subSeq := msg.Seq + 1; c.instanceBuffer[subSeq] != nil; subSeq++ {
 			c.instances[subSeq] = c.instanceBuffer[subSeq]
@@ -310,7 +312,6 @@ func (c *Consensus) handleDecide(msg *myrpc.ConsensusMsg) {
 		c.instanceBuffer[msg.Seq] = instance
 	}
 
-	//c.finishRecoveryIfComplete()
 }
 
 func (c *Consensus) imposeAsLeader(seq uint64, data []byte) {
@@ -331,28 +332,34 @@ func (c *Consensus) finishRecoveryIfComplete() { //一个工具函数，用于�
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.id != c.leader || !c.reading {
+		c.instanceLog.logger.DPrintf("由于不是leader，工具函数返回了")
 		return
 	}
 
 	if c.recoverMaxSeq < 0 {
 		c.reading = false
 		c.recoverAnnounced = true
-		c.seq = c.nextSeqLocked()
+		//c.seq = c.nextSeqLocked()
+		c.seq = 0
 		select {
 		case c.readEndChan <- struct{}{}:
 		default:
 		}
+		c.instanceLog.logger.DPrintf("由于maxseq<0，工具函数返回了")
 		return
 	}
-
-	for s := uint64(0); s <= uint64(c.recoverMaxSeq); s++ {
-		if _, ok := c.decided[s]; !ok {
-			return
+	/*
+		for s := uint64(0); s <= uint64(c.recoverMaxSeq); s++ {
+			if _, ok := c.decided[s]; !ok {
+				c.instanceLog.logger.DPrintf("由于decided有空洞，工具函数返回了")
+				return
+			}
 		}
-	}
-
+	*/
 	c.reading = false
-	c.seq = c.nextSeqLocked()
+	//c.seq = c.nextSeqLocked()
+	c.instanceLog.logger.DPrintf("现在应该把seq赋值为maxseq+1")
+	c.seq = uint64(c.recoverMaxSeq) + 1
 	if !c.recoverAnnounced {
 		c.recoverAnnounced = true
 		select {
@@ -362,21 +369,22 @@ func (c *Consensus) finishRecoveryIfComplete() { //一个工具函数，用于�
 	}
 }
 
-func (c *Consensus) nextSeqLocked() uint64 {
-	var max uint64
-	var has bool
-	for s := range c.decided {
-		if !has || s > max {
-			max = s
-			has = true
+/*
+	func (c *Consensus) nextSeqLocked() uint64 {
+		var max uint64
+		var has bool
+		for s := range c.decided {
+			if !has || s > max {
+				max = s
+				has = true
+			}
 		}
+		if !has {
+			return 0
+		}
+		return max + 1
 	}
-	if !has {
-		return 0
-	}
-	return max + 1
-}
-
+*/
 func (c *Consensus) proposeLoop() { //这个循环用来提出“新的”seq&value，旧的seq的value要么已经decided，要么impose时沿用其他节点已经decided的那个值
 	//先恢复历史
 	select {
@@ -399,10 +407,6 @@ func (c *Consensus) proposeLoop() { //这个循环用来提出“新的”seq&va
 	for {
 		select {
 		case <-c.proposeChan: //这个proposechan保证了一定是上一个seq决定后才能提下一个新的seq
-			if cnt >= int(c.interval) { //按seq interval换主
-				c.newLeaderChan <- struct{}{}
-				return
-			}
 			if cnt < int(c.interval) { //
 				c.mu.Lock()
 				seq := c.seq
@@ -468,6 +472,7 @@ func (c *Consensus) Run() {
 	for {
 		select {
 		case <-c.leaderChan:
+			c.instanceLog.logger.DPrintf("%v is now leader!", c.id)
 			go c.proposeLoop()
 		case msg := <-c.msgChan:
 			c.handleMsg(msg)
