@@ -15,12 +15,13 @@ import (
 )
 
 type Consensus struct {
-	id     uint8
-	n      uint8
-	f      uint8
-	leader uint8
-	port   uint64
-	seq    uint64
+	id          uint8
+	n           uint8
+	f           uint8
+	leader      uint8
+	port        uint64
+	seq         uint64
+	max_decided uint64
 
 	instanceLog *InstanceLog
 	logger      *mylogger.MyLogger
@@ -67,6 +68,7 @@ func InitConsensus(config *Configuration, timeout int, interval int, testTime in
 		leader:      0,
 		port:        config.Port,
 		seq:         0,
+		max_decided: 0,
 		instanceLog: InitInstanceLog(config.Id, config.DataSize),
 		logger:      mylogger.InitLogger("node", config.Id),
 
@@ -156,7 +158,7 @@ func (c *Consensus) handleMsg(msg *myrpc.ConsensusMsg) {
 }
 
 func (c *Consensus) handleRead(msg *myrpc.ConsensusMsg) {
-	// reply with all decided instances we currently know
+
 	g := &myrpc.ConsensusMsg{
 		Type:   myrpc.GATHER,
 		Sender: c.id,
@@ -281,6 +283,7 @@ func (c *Consensus) handleAck(msg *myrpc.ConsensusMsg) {
 	c.mu.Unlock()
 
 	if ackCnt >= quorum {
+		//c.instanceLog.logger.DPrintf("I have decided %v", msg.Seq)
 		d := &myrpc.ConsensusMsg{Type: myrpc.DECIDE, Sender: c.id, From: c.id, Seq: msg.Seq, Data: v}
 		c.broadcastMessage(d)
 	}
@@ -298,10 +301,13 @@ func (c *Consensus) handleDecide(msg *myrpc.ConsensusMsg) {
 		Data: msg.Data,
 	}
 	c.decided[msg.Seq] = instance
+	if msg.Seq > c.max_decided {
+		c.max_decided = msg.Seq
+	}
 	if msg.Seq == 0 || (msg.Seq >= 1 && c.instances[msg.Seq-1] != nil) {
 		c.instances[msg.Seq] = instance
-		c.instanceLog.logger.DPrintf("my current seq is %v", c.seq)
-		c.instanceLog.logger.DPrintf("my max seq is %v", c.recoverMaxSeq)
+		//c.instanceLog.logger.DPrintf("my current seq is %v", c.seq)
+		//c.instanceLog.logger.DPrintf("my max seq is %v", c.recoverMaxSeq)
 		c.instanceLog.commitInstance(instance)
 		for subSeq := msg.Seq + 1; c.instanceBuffer[subSeq] != nil; subSeq++ {
 			c.instances[subSeq] = c.instanceBuffer[subSeq]
@@ -332,7 +338,7 @@ func (c *Consensus) finishRecoveryIfComplete() { //一个工具函数，用于�
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.id != c.leader || !c.reading {
-		c.instanceLog.logger.DPrintf("由于不是leader，工具函数返回了")
+		//c.instanceLog.logger.DPrintf("由于不是leader，工具函数返回了")
 		return
 	}
 
@@ -345,7 +351,7 @@ func (c *Consensus) finishRecoveryIfComplete() { //一个工具函数，用于�
 		case c.readEndChan <- struct{}{}:
 		default:
 		}
-		c.instanceLog.logger.DPrintf("由于maxseq<0，工具函数返回了")
+		//c.instanceLog.logger.DPrintf("由于maxseq<0，工具函数返回了")
 		return
 	}
 	/*
@@ -357,8 +363,6 @@ func (c *Consensus) finishRecoveryIfComplete() { //一个工具函数，用于�
 		}
 	*/
 	c.reading = false
-	//c.seq = c.nextSeqLocked()
-	c.instanceLog.logger.DPrintf("现在应该把seq赋值为maxseq+1")
 	c.seq = uint64(c.recoverMaxSeq) + 1
 	if !c.recoverAnnounced {
 		c.recoverAnnounced = true
@@ -390,6 +394,7 @@ func (c *Consensus) proposeLoop() { //这个循环用来提出“新的”seq&va
 	select {
 	case <-c.readEndChan:
 	default:
+		//c.instanceLog.logger.DPrintf("leader is reading others!seq:%v,maxseq:%v", c.seq, c.recoverMaxSeq)
 		c.mu.Lock()
 		c.reading = true
 		c.recoverAnnounced = false
@@ -408,10 +413,14 @@ func (c *Consensus) proposeLoop() { //这个循环用来提出“新的”seq&va
 		select {
 		case <-c.proposeChan: //这个proposechan保证了一定是上一个seq决定后才能提下一个新的seq
 			if cnt < int(c.interval) { //
+
 				c.mu.Lock()
 				seq := c.seq
+				max_decided := c.max_decided
 				c.mu.Unlock()
-
+				if seq != max_decided+1 && max_decided != 0 { //严格约束propose的进度，leader必须等到上一个seq决定的消息
+					continue
+				}
 				instance := c.instanceLog.getInstance(seq)
 				msg := &myrpc.ConsensusMsg{
 					Type:   myrpc.IMPOSE,
@@ -472,7 +481,7 @@ func (c *Consensus) Run() {
 	for {
 		select {
 		case <-c.leaderChan:
-			c.instanceLog.logger.DPrintf("%v is now leader!", c.id)
+			//c.instanceLog.logger.DPrintf("%v is now leader!", c.id)
 			go c.proposeLoop()
 		case msg := <-c.msgChan:
 			c.handleMsg(msg)
